@@ -1,0 +1,10 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: mock-server
+
+logging:
+  level:
+    root: INFO
