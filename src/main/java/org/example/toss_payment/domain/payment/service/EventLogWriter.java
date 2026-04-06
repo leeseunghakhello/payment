@@ -19,7 +19,7 @@ public class EventLogWriter {
         EventLog failLog = new EventLog(
                 paymentId,
                 EventType.CANCEL,
-                "COMPENSATION_FAILED"
+                "{\"amount\":0,\"reason\":\"COMPENSATION_FAILED\"}"
         );
         failLog.fail(errorMessage);
         eventLogRepository.save(failLog);

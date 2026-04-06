@@ -1,6 +1,5 @@
 package org.example.toss_payment.domain.payment.listener;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.example.toss_payment.domain.payment.event.PaymentCanceledEvent;
 import org.example.toss_payment.domain.payment.event.PaymentCompletedEvent;
@@ -12,6 +11,7 @@ import org.example.toss_payment.domain.payment.repository.PaymentCancelRepositor
 import org.example.toss_payment.domain.payment.repository.SettlementRepository;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 

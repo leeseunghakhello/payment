@@ -5,14 +5,18 @@ import org.example.toss_payment.core.logging.LoggingBean;
 import org.example.toss_payment.core.logging.dto.PaymentLogDto;
 import org.example.toss_payment.domain.payment.entity.EventLog;
 import org.example.toss_payment.domain.payment.entity.Receipt;
+import org.example.toss_payment.domain.payment.entity.Settlement;
 import org.example.toss_payment.domain.payment.enums.EventStatus;
 import org.example.toss_payment.domain.payment.enums.EventType;
 import org.example.toss_payment.domain.payment.enums.PaymentStatus;
 import org.example.toss_payment.domain.payment.enums.ReceiptType;
 import org.example.toss_payment.domain.payment.repository.EventLogRepository;
+import org.example.toss_payment.domain.payment.repository.PaymentCancelRepository;
 import org.example.toss_payment.domain.payment.repository.ReceiptRepository;
+import org.example.toss_payment.domain.payment.repository.SettlementRepository;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,10 +27,13 @@ public class EventRetryScheduler {
 
     private final EventLogRepository eventLogRepository;
     private final ReceiptRepository receiptRepository;
+    private final SettlementRepository settlementRepository;
+    private final PaymentCancelRepository paymentCancelRepository;
     private final LoggingBean loggingBean;
 
 
     @Scheduled(fixedDelay = 5000)
+    @Transactional
     public void retryFailedEvents() {
 
         List<EventLog> logs = eventLogRepository
@@ -52,6 +59,8 @@ public class EventRetryScheduler {
 
                 if (logEntity.getEventType() == EventType.PAYMENT) {
 
+                    BigDecimal amount = extractAmount(logEntity);
+
                     if (!receiptRepository.existsByPaymentIdAndType(
                             logEntity.getPaymentId(), ReceiptType.PAYMENT)) {
 
@@ -59,14 +68,22 @@ public class EventRetryScheduler {
                                 new Receipt(
                                         logEntity.getPaymentId(),
                                         ReceiptType.PAYMENT,
-                                        extractAmount(logEntity), // payload에서 추출
+                                        amount,
                                         PaymentStatus.APPROVED,
                                         logEntity.getId()
                                 )
                         );
                     }
 
+                    if (settlementRepository.findByPaymentId(logEntity.getPaymentId()).isEmpty()) {
+                        settlementRepository.save(
+                                new Settlement(logEntity.getPaymentId(), amount, BigDecimal.ZERO)
+                        );
+                    }
+
                 } else if (logEntity.getEventType() == EventType.CANCEL) {
+
+                    BigDecimal cancelAmount = extractAmount(logEntity);
 
                     if (!receiptRepository.existsByPaymentIdAndType(
                             logEntity.getPaymentId(), ReceiptType.CANCEL)) {
@@ -75,12 +92,16 @@ public class EventRetryScheduler {
                                 new Receipt(
                                         logEntity.getPaymentId(),
                                         ReceiptType.CANCEL,
-                                        extractAmount(logEntity),
+                                        cancelAmount,
                                         PaymentStatus.CANCELED,
                                         logEntity.getId()
                                 )
                         );
                     }
+
+                    BigDecimal totalCancel = paymentCancelRepository.sumCancelAmount(logEntity.getPaymentId());
+                    settlementRepository.findByPaymentId(logEntity.getPaymentId())
+                            .ifPresent(settlement -> settlement.updateCancel(totalCancel));
                 }
 
                 logEntity.success();

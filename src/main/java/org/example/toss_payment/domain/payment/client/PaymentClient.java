@@ -58,6 +58,7 @@ public class PaymentClient {
                 .toFuture();
     }
 
+    @Retry(name = "paymentRetry")
     public void cancelPayment(String paymentKey) {
 
         try {

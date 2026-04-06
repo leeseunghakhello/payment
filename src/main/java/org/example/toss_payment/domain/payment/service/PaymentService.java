@@ -74,8 +74,6 @@ public class PaymentService {
                 request.getAmount()
         );
 
-        payment.request();
-
         try {
             paymentRepository.saveAndFlush(payment); // save → saveAndFlush (즉시 UK 충돌 감지)
         } catch (DataIntegrityViolationException e) {
@@ -91,8 +89,6 @@ public class PaymentService {
                 .status("REQUESTED")
                 .message("[PAYMENT REQUEST]")
                 .build());
-
-        paymentRepository.save(payment);
 
         String paymentKey = null;
 
