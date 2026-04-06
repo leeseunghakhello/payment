@@ -78,46 +78,60 @@ public class Payment {
         this.updatedAt = LocalDateTime.now();
     }
 
-    public void cancel(BigDecimal cancelAmount) {
+    // =========================
+    // 취소 1단계: 검증 + 선차감 + CANCELING
+    // 외부 API 호출 전에 호출. 동시 취소 요청 차단.
+    // =========================
+    public void startCancel(BigDecimal cancelAmount) {
 
         if (this.status != PaymentStatus.APPROVED
                 && this.status != PaymentStatus.PARTIALLY_CANCELED) {
             throw new WebException(
                     ErrorCode.BAD_REQUEST,
                     "취소 불가능 상태입니다."
-            );        }
+            );
+        }
 
         if (cancelAmount == null || cancelAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new WebException(
                     ErrorCode.INVALID_INPUT,
                     "취소 금액이 올바르지 않습니다."
-            );        }
+            );
+        }
 
-        // 잔액 부족 체크
         if (this.remainingAmount.compareTo(cancelAmount) < 0) {
             throw new WebException(
                     ErrorCode.BAD_REQUEST,
                     "취소 금액이 남은 금액보다 큽니다."
-            );        }
-
-        // 잔액 차감
-        this.remainingAmount = this.remainingAmount.subtract(cancelAmount);
-
-        // 전액 취소
-        if (this.remainingAmount.compareTo(BigDecimal.ZERO) == 0) {
-            this.status = PaymentStatus.CANCELED;      // 전액 취소
-        } else {
-            this.status = PaymentStatus.PARTIALLY_CANCELED;  // 부분 취소
+            );
         }
 
+        this.remainingAmount = this.remainingAmount.subtract(cancelAmount);
+        this.status = PaymentStatus.CANCELING;
         this.updatedAt = LocalDateTime.now();
     }
 
     // =========================
-    // 전액 취소 여부
+    // 취소 2단계: 외부 API 성공 후 최종 상태 확정
     // =========================
-    public boolean isFullyCanceled() {
-        return this.remainingAmount.compareTo(BigDecimal.ZERO) == 0;
+    public void confirmCancel() {
+        if (this.remainingAmount.compareTo(BigDecimal.ZERO) == 0) {
+            this.status = PaymentStatus.CANCELED;
+        } else {
+            this.status = PaymentStatus.PARTIALLY_CANCELED;
+        }
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    // =========================
+    // 취소 롤백: 외부 API 실패 시 원래 상태로 복원
+    // =========================
+    public void revertCancel(BigDecimal cancelAmount) {
+        this.remainingAmount = this.remainingAmount.add(cancelAmount);
+        this.status = this.remainingAmount.compareTo(this.amount) == 0
+                ? PaymentStatus.APPROVED
+                : PaymentStatus.PARTIALLY_CANCELED;
+        this.updatedAt = LocalDateTime.now();
     }
 
     public String getOrderId() {

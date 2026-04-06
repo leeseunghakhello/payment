@@ -13,93 +13,71 @@ import org.example.toss_payment.domain.payment.dto.response.ReceiptResponse;
 import org.example.toss_payment.domain.payment.entity.Payment;
 import org.example.toss_payment.domain.payment.entity.PaymentCancel;
 import org.example.toss_payment.domain.payment.enums.PaymentStatus;
-import org.example.toss_payment.domain.payment.event.PaymentCanceledEvent;
-import org.example.toss_payment.domain.payment.event.PaymentCompletedEvent;
 import org.example.toss_payment.domain.payment.repository.PaymentCancelRepository;
 import org.example.toss_payment.domain.payment.repository.PaymentRepository;
 import org.example.toss_payment.domain.payment.repository.ReceiptRepository;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
 
-    private final PaymentRepository paymentRepository;
+    private final PaymentTransactionService paymentTxService;
     private final PaymentClient paymentClient;
+    private final PaymentRepository paymentRepository;
     private final PaymentCancelRepository paymentCancelRepository;
     private final ReceiptRepository receiptRepository;
-    private final ApplicationEventPublisher eventPublisher;
 
-    @Transactional
+    // @Transactional 없음 — 트랜잭션은 paymentTxService 내부에서 각각 관리
     public PaymentResponse pay(PaymentRequest request) {
 
-        // 1. 비관적 락으로 기존 결제 조회
-        Optional<Payment> existing = paymentRepository
-                .findByOrderIdForUpdate(request.getOrderId());
+        // 1. 멱등성 체크 + REQUESTED 저장 (단기 트랜잭션)
+        Payment payment = paymentTxService.createPendingPayment(request);
 
-        // 2. 멱등성 처리
-        if (existing.isPresent()) {
-            Payment payment = existing.get();
-            if (payment.getStatus() == PaymentStatus.APPROVED) {
-                return new PaymentResponse(payment);
-            }
-            if (payment.getStatus() == PaymentStatus.REQUESTED) {
-                throw new WebException(ErrorCode.CONFLICT, "이미 처리 중인 결제입니다.");
-            }
+        if (payment.getStatus() == PaymentStatus.APPROVED) {
+            return new PaymentResponse(payment); // 멱등: 이미 승인된 결제
         }
 
-        // 3. 결제 생성 (UK 위반 시 동시 요청으로 판단)
-        Payment payment = new Payment(request.getOrderId(), request.getAmount());
+        // 2. 외부 결제 API 호출 (트랜잭션 밖 — DB 커넥션 미점유)
+        String paymentKey;
         try {
-            paymentRepository.saveAndFlush(payment);
-        } catch (DataIntegrityViolationException e) {
-            throw new WebException(ErrorCode.CONFLICT, "이미 처리 중인 결제입니다.");
+            paymentKey = paymentClient.requestPayment(request.getOrderId(), request.getAmount());
+        } catch (Exception e) {
+            paymentTxService.failPayment(payment.getId());
+            throw new WebException(ErrorCode.INTERNAL_SERVER_ERROR, "결제 처리 중 오류가 발생했습니다.");
         }
 
-        // 4. 외부 결제 API 호출
-        String paymentKey = paymentClient.requestPayment(
-                request.getOrderId(), request.getAmount());
-        payment.approve(paymentKey);
-
-        // 5. 커밋 후 영수증/정산 이벤트 발행
-        eventPublisher.publishEvent(
-                new PaymentCompletedEvent(payment.getId(), payment.getAmount()));
-
-        return new PaymentResponse(payment);
+        // 3. APPROVED 확정 + 이벤트 발행 (새 트랜잭션)
+        try {
+            return paymentTxService.approvePayment(payment.getId(), paymentKey);
+        } catch (Exception e) {
+            // 보상 트랜잭션: 외부 API는 성공했는데 DB 저장 실패
+            paymentClient.cancelPayment(paymentKey);
+            paymentTxService.failPayment(payment.getId());
+            throw new WebException(ErrorCode.INTERNAL_SERVER_ERROR, "결제 처리 중 오류가 발생했습니다.");
+        }
     }
 
-    @Transactional
+    // @Transactional 없음 — 트랜잭션은 paymentTxService 내부에서 각각 관리
     public CancelResponse cancel(String orderId, CancelRequest request) {
 
-        // 1. 비관적 락 (동시 부분 취소 방지)
-        Payment payment = paymentRepository.findByOrderIdForUpdate(orderId)
-                .orElseThrow(() -> new WebException(ErrorCode.NOT_FOUND, "결제를 찾을 수 없습니다."));
+        // 1. 비관적 락 + 검증 + CANCELING으로 선차감 (단기 트랜잭션)
+        CancelContext ctx = paymentTxService.prepareCancelPayment(orderId, request);
 
-        // 2. 취소 처리 (상태/금액 검증 + remainingAmount 차감)
-        payment.cancel(request.getCancelAmount());
+        // 2. 외부 취소 API 호출 (트랜잭션 밖 — DB 커넥션 미점유)
+        try {
+            paymentClient.cancelPayment(ctx.paymentKey());
+        } catch (Exception e) {
+            // 보상: CANCELING → 원래 상태로 복원
+            paymentTxService.revertCancelPayment(ctx.paymentId(), ctx);
+            throw new WebException(ErrorCode.INTERNAL_SERVER_ERROR, "취소 처리 중 오류가 발생했습니다.");
+        }
 
-        // 3. 외부 API 취소
-        paymentClient.cancelPayment(payment.getPaymentKey());
-
-        // 4. 취소 이력 저장
-        paymentCancelRepository.save(
-                new PaymentCancel(payment.getId(), request.getCancelAmount(), request.getReason()));
-
-        // 5. 커밋 후 영수증/정산 이벤트 발행
-        boolean isFullCancel = payment.getStatus() == PaymentStatus.CANCELED;
-        eventPublisher.publishEvent(
-                new PaymentCanceledEvent(
-                        payment.getId(), request.getCancelAmount(),
-                        payment.getAmount(), isFullCancel));
-
-        return new CancelResponse(
-                orderId, payment.getStatus(), request.getCancelAmount(), payment.getRemainingAmount());
+        // 3. 최종 상태 확정 + 이력 저장 + 이벤트 발행 (새 트랜잭션)
+        return paymentTxService.confirmCancelPayment(ctx, request.getReason());
     }
 
     @Transactional(readOnly = true)
