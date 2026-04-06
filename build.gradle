@@ -35,19 +35,6 @@ dependencies {
     runtimeOnly 'com.h2database:h2'
 
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
-
-    // 🔥 핵심 (버전 관리)
-    implementation platform('io.github.resilience4j:resilience4j-bom:2.2.0')
-
-    implementation 'org.springframework.boot:spring-boot-starter-aop'
-
-    // resilience4j
-    implementation 'io.github.resilience4j:resilience4j-spring-boot3'
-    implementation 'io.github.resilience4j:resilience4j-retry'
-    implementation 'io.github.resilience4j:resilience4j-circuitbreaker'
-    implementation 'io.github.resilience4j:resilience4j-timelimiter'
-
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
 }
 
 tasks.named('test') {

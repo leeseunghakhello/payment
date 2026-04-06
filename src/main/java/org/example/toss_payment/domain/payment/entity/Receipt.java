@@ -9,9 +9,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Getter
-@Table(name = "receipt", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_receipt_event_log_id", columnNames = "event_log_id")
-})
 @Entity
 public class Receipt {
 
@@ -29,19 +26,15 @@ public class Receipt {
     @Enumerated(EnumType.STRING)
     private ReceiptStatus status;
 
-    private Long eventLogId;
-
     private LocalDateTime createdAt;
 
     protected Receipt() {}
 
-    public Receipt(Long paymentId, ReceiptType type, BigDecimal amount,
-                   ReceiptStatus status, Long eventLogId) {
+    public Receipt(Long paymentId, ReceiptType type, BigDecimal amount, ReceiptStatus status) {
         this.paymentId = paymentId;
         this.type = type;
         this.amount = amount;
         this.status = status;
-        this.eventLogId = eventLogId;
         this.createdAt = LocalDateTime.now();
     }
 }
