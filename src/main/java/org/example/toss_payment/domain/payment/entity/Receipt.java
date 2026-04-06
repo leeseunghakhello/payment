@@ -2,7 +2,7 @@ package org.example.toss_payment.domain.payment.entity;
 
 import jakarta.persistence.*;
 import lombok.Getter;
-import org.example.toss_payment.domain.payment.enums.PaymentStatus;
+import org.example.toss_payment.domain.payment.enums.ReceiptStatus;
 import org.example.toss_payment.domain.payment.enums.ReceiptType;
 
 import java.math.BigDecimal;
@@ -27,7 +27,7 @@ public class Receipt {
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    private PaymentStatus status;
+    private ReceiptStatus status;
 
     private Long eventLogId;
 
@@ -36,7 +36,7 @@ public class Receipt {
     protected Receipt() {}
 
     public Receipt(Long paymentId, ReceiptType type, BigDecimal amount,
-                   PaymentStatus status, Long eventLogId) {
+                   ReceiptStatus status, Long eventLogId) {
         this.paymentId = paymentId;
         this.type = type;
         this.amount = amount;

@@ -139,4 +139,8 @@ public class Payment {
     public Long getId() {
         return id;
     }
+
+    public String getPaymentKey() {
+        return paymentKey;
+    }
 }

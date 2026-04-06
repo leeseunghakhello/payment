@@ -3,6 +3,7 @@ package org.example.toss_payment.domain.payment.controller;
 import lombok.RequiredArgsConstructor;
 import org.example.toss_payment.domain.payment.dto.request.CancelRequest;
 import org.example.toss_payment.domain.payment.dto.request.PaymentRequest;
+import org.example.toss_payment.domain.payment.dto.response.CancelResponse;
 import org.example.toss_payment.domain.payment.dto.response.PaymentDetailResponse;
 import org.example.toss_payment.domain.payment.dto.response.PaymentResponse;
 import org.example.toss_payment.domain.payment.dto.response.ReceiptResponse;
@@ -29,9 +30,9 @@ public class PaymentController {
     }
 
     @PostMapping("/{orderId}/cancel")
-    public void cancel(@PathVariable String orderId,
-                       @RequestBody CancelRequest request) {
-        paymentService.cancel(orderId, request);
+    public CancelResponse cancel(@PathVariable String orderId,
+                                 @RequestBody CancelRequest request) {
+        return paymentService.cancel(orderId, request);
     }
 
     @GetMapping("/{orderId}/receipts")

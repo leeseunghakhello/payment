@@ -8,7 +8,7 @@ import org.example.toss_payment.domain.payment.entity.Receipt;
 import org.example.toss_payment.domain.payment.entity.Settlement;
 import org.example.toss_payment.domain.payment.enums.EventStatus;
 import org.example.toss_payment.domain.payment.enums.EventType;
-import org.example.toss_payment.domain.payment.enums.PaymentStatus;
+import org.example.toss_payment.domain.payment.enums.ReceiptStatus;
 import org.example.toss_payment.domain.payment.enums.ReceiptType;
 import org.example.toss_payment.domain.payment.repository.EventLogRepository;
 import org.example.toss_payment.domain.payment.repository.PaymentCancelRepository;
@@ -69,7 +69,7 @@ public class EventRetryScheduler {
                                         logEntity.getPaymentId(),
                                         ReceiptType.PAYMENT,
                                         amount,
-                                        PaymentStatus.APPROVED,
+                                        ReceiptStatus.APPROVED,
                                         logEntity.getId()
                                 )
                         );
@@ -84,6 +84,7 @@ public class EventRetryScheduler {
                 } else if (logEntity.getEventType() == EventType.CANCEL) {
 
                     BigDecimal cancelAmount = extractAmount(logEntity);
+                    ReceiptStatus receiptStatus = extractReceiptStatus(logEntity);
 
                     if (!receiptRepository.existsByPaymentIdAndType(
                             logEntity.getPaymentId(), ReceiptType.CANCEL)) {
@@ -93,7 +94,7 @@ public class EventRetryScheduler {
                                         logEntity.getPaymentId(),
                                         ReceiptType.CANCEL,
                                         cancelAmount,
-                                        PaymentStatus.CANCELED,
+                                        receiptStatus,
                                         logEntity.getId()
                                 )
                         );
@@ -146,6 +147,30 @@ public class EventRetryScheduler {
                             + " - " + e.getMessage())
                     .build());
             return BigDecimal.ZERO;
+        }
+    }
+
+    private ReceiptStatus extractReceiptStatus(EventLog logEntity) {
+
+        try {
+            String payload = logEntity.getPayload();
+
+            if (payload == null) return ReceiptStatus.CANCELED;
+
+            String status = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(payload)
+                    .get("receiptStatus")
+                    .asText();
+
+            return ReceiptStatus.valueOf(status);
+
+        } catch (Exception e) {
+            loggingBean.error(PaymentLogDto.builder()
+                    .message("[PAYLOAD PARSE FAIL] id=" + logEntity.getId()
+                            + ", payload=" + logEntity.getPayload()
+                            + " - " + e.getMessage())
+                    .build());
+            return ReceiptStatus.CANCELED;
         }
     }
 }

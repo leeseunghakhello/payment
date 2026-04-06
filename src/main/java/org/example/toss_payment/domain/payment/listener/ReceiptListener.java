@@ -8,7 +8,7 @@ import org.example.toss_payment.core.logging.dto.CancelLogDto;
 import org.example.toss_payment.core.logging.dto.PaymentLogDto;
 import org.example.toss_payment.domain.payment.entity.EventLog;
 import org.example.toss_payment.domain.payment.entity.Receipt;
-import org.example.toss_payment.domain.payment.enums.PaymentStatus;
+import org.example.toss_payment.domain.payment.enums.ReceiptStatus;
 import org.example.toss_payment.domain.payment.enums.ReceiptType;
 import org.example.toss_payment.domain.payment.repository.EventLogRepository;
 import org.example.toss_payment.domain.payment.repository.ReceiptRepository;
@@ -48,7 +48,7 @@ public class ReceiptListener {
                             event.getPaymentId(),
                             ReceiptType.PAYMENT,
                             event.getAmount(),
-                            PaymentStatus.APPROVED,
+                            ReceiptStatus.APPROVED,
                             event.getEventLogId()
                     )
             );
@@ -90,7 +90,7 @@ public class ReceiptListener {
                             event.getPaymentId(),
                             ReceiptType.CANCEL,
                             event.getCancelAmount(),
-                            PaymentStatus.CANCELED,
+                            event.getReceiptStatus(),
                             event.getEventLogId()
                     )
             );

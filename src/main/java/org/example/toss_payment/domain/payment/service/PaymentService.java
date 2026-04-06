@@ -8,9 +8,11 @@ import org.example.toss_payment.core.logging.LoggingBean;
 import org.example.toss_payment.core.logging.dto.CancelLogDto;
 import org.example.toss_payment.core.logging.dto.PaymentLogDto;
 import org.example.toss_payment.domain.payment.dto.request.CancelRequest;
+import org.example.toss_payment.domain.payment.dto.response.CancelResponse;
 import org.example.toss_payment.domain.payment.dto.response.ReceiptResponse;
 import org.example.toss_payment.domain.payment.entity.*;
 import org.example.toss_payment.domain.payment.enums.EventType;
+import org.example.toss_payment.domain.payment.enums.ReceiptStatus;
 import org.example.toss_payment.domain.payment.repository.*;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -111,7 +113,7 @@ public class PaymentService {
             EventLog eventLog = new EventLog(
                     payment.getId(),
                     EventType.PAYMENT,
-                    String.format("{\"amount\":%s}", payment.getAmount())
+                    String.format("{\"amount\":%s,\"receiptStatus\":\"APPROVED\"}", payment.getAmount())
             );
 
             eventLogRepository.save(eventLog);
@@ -177,7 +179,7 @@ public class PaymentService {
     }
 
     @Transactional
-    public void cancel(String orderId, CancelRequest request) {
+    public CancelResponse cancel(String orderId, CancelRequest request) {
 
         loggingBean.info(CancelLogDto.builder()
                 .orderId(orderId)
@@ -192,10 +194,14 @@ public class PaymentService {
                                 "결제 정보를 찾을 수 없습니다."
                         )
                 );
-        // 1. 취소 처리
+
+        // 1. 취소 처리 (상태/금액 검증 포함)
         payment.cancel(request.getCancelAmount());
 
-        // 2. 취소 이력 저장 (반드시 있어야 함)
+        // 2. 외부 API 취소 요청 (실패 시 예외 발생 → 트랜잭션 롤백)
+        paymentClient.cancelPayment(payment.getPaymentKey());
+
+        // 3. 취소 이력 저장
         paymentCancelRepository.save(
                 new PaymentCancel(
                         payment.getId(),
@@ -204,21 +210,28 @@ public class PaymentService {
                 )
         );
 
-        // event log 저장
+        // 4. receipt status 결정 (전액 취소 vs 부분 취소)
+        ReceiptStatus receiptStatus = payment.getStatus() == PaymentStatus.CANCELED
+                ? ReceiptStatus.CANCELED
+                : ReceiptStatus.PARTIALLY_CANCELED;
+
+        // 5. event log 저장
         EventLog eventLog = new EventLog(
                 payment.getId(),
                 EventType.CANCEL,
-                String.format("{\"amount\":%s}", request.getCancelAmount())
+                String.format("{\"amount\":%s,\"receiptStatus\":\"%s\"}",
+                        request.getCancelAmount(), receiptStatus.name())
         );
         eventLogRepository.save(eventLog);
 
-        // 이벤트 발행
+        // 6. 이벤트 발행
         eventPublisher.publishEvent(
                 new PaymentCanceledEvent(
                         payment.getId(),
                         request.getCancelAmount(),
                         payment.getAmount(),
-                        eventLog.getId()
+                        eventLog.getId(),
+                        receiptStatus
                 )
         );
 
@@ -228,6 +241,13 @@ public class PaymentService {
                 .remainingAmount(payment.getRemainingAmount().toString())
                 .message("[CANCEL SUCCESS]")
                 .build());
+
+        return new CancelResponse(
+                orderId,
+                payment.getStatus(),
+                request.getCancelAmount(),
+                payment.getRemainingAmount()
+        );
     }
 
     @Transactional(readOnly = true)
