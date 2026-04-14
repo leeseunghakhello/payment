@@ -62,10 +62,25 @@ public class PaymentService {
             throw new WebException(ErrorCode.CONFLICT, "이미 처리 중인 결제입니다.");
         }
 
-        // 4. 외부 결제 API 호출
-        String paymentKey = paymentClient.requestPayment(
-                request.getOrderId(), request.getAmount());
-        payment.approve(paymentKey);
+        // 4. 외부 결제 API 호출 + 보상 트랜잭션
+        // 외부 API 성공 후 DB 실패 시 cancelPayment로 보상
+        String paymentKey = null;
+        try {
+            paymentKey = paymentClient.requestPayment(
+                    request.getOrderId(), request.getAmount());
+            payment.approve(paymentKey);
+            paymentRepository.saveAndFlush(payment); // DB 오류 조기 감지
+        } catch (Exception e) {
+            if (paymentKey != null) {
+                // 외부 결제는 승인됐지만 내부 처리 실패 → 보상 트랜잭션
+                try {
+                    paymentClient.cancelPayment(paymentKey);
+                } catch (Exception cancelEx) {
+                    // 보상 트랜잭션도 실패 → 수동 처리 필요
+                }
+            }
+            throw e;
+        }
 
         // 5. 커밋 후 영수증/정산 이벤트 발행
         eventPublisher.publishEvent(

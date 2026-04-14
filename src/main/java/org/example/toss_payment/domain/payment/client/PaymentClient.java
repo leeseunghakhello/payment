@@ -30,11 +30,15 @@ public class PaymentClient {
     }
 
     public void cancelPayment(String paymentKey) {
-        paymentWebClient.post()
+        var response = paymentWebClient.post()
                 .uri("/mock/cancel")
                 .bodyValue(Map.of("paymentKey", paymentKey))
                 .retrieve()
                 .toBodilessEntity()
                 .block();
+
+        if (response == null || !response.getStatusCode().is2xxSuccessful()) {
+            throw new WebException(ErrorCode.INTERNAL_SERVER_ERROR, "취소 응답이 올바르지 않습니다.");
+        }
     }
 }
